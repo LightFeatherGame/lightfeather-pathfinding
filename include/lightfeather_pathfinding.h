@@ -14,6 +14,10 @@
 namespace lightfeather {
 
 inline constexpr const char* kPathfindingVersion = "1.1.0";
+inline constexpr float kDefaultCardinalCost = 1.0f;
+inline constexpr float kDefaultDiagonalCost = 1.41421356237f; // sqrt(2)
+inline constexpr size_t kInitialNodeReserveDivisor = 4;
+inline constexpr size_t kInitialNodeReserveMin = 16;
 
 struct GridPos {
     int x = 0;
@@ -55,8 +59,8 @@ enum class NeighborMode : uint8_t {
 struct GridAStarConfig {
     NeighborMode neighbors = NeighborMode::EightWay;
     bool allowDiagonalCornerCutting = false; // only used for EightWay
-    float cardinalCost = 1.0f;
-    float diagonalCost = 1.41421356237f; // sqrt(2)
+    float cardinalCost = kDefaultCardinalCost;
+    float diagonalCost = kDefaultDiagonalCost;
 };
 
 inline float HeuristicManhattan(const GridPos& a, const GridPos& b) {
@@ -71,7 +75,7 @@ inline float HeuristicEuclidean(const GridPos& a, const GridPos& b) {
     return std::sqrt(dx * dx + dy * dy);
 }
 
-inline float HeuristicOctile(const GridPos& a, const GridPos& b, float cardinal = 1.0f, float diagonal = 1.41421356237f) {
+inline float HeuristicOctile(const GridPos& a, const GridPos& b, float cardinal = kDefaultCardinalCost, float diagonal = kDefaultDiagonalCost) {
     const float dx = static_cast<float>(a.x > b.x ? a.x - b.x : b.x - a.x);
     const float dy = static_cast<float>(a.y > b.y ? a.y - b.y : b.y - a.y);
     const float m = dx < dy ? dx : dy;
@@ -79,6 +83,11 @@ inline float HeuristicOctile(const GridPos& a, const GridPos& b, float cardinal 
 }
 
 namespace detail {
+
+inline constexpr int kDir4[4][2] = { {1,0}, {-1,0}, {0,1}, {0,-1} };
+inline constexpr int kDir8[8][2] = { {1,0}, {-1,0}, {0,1}, {0,-1}, {1,1}, {1,-1}, {-1,1}, {-1,-1} };
+inline constexpr int kDirCount4 = 4;
+inline constexpr int kDirCount8 = 8;
 
 struct NodeRecord {
     float g = std::numeric_limits<float>::infinity();
@@ -145,7 +154,7 @@ inline PathResult FindPathAStarGrid(int width, int height, GridPos start, GridPo
     };
 
     std::unordered_map<GridPos, detail::NodeRecord, GridPosHash> nodes;
-    nodes.reserve(static_cast<size_t>(width * height) / 4 + 16);
+    nodes.reserve(static_cast<size_t>(width * height) / kInitialNodeReserveDivisor + kInitialNodeReserveMin);
 
     std::priority_queue<detail::OpenItem, std::vector<detail::OpenItem>, detail::OpenItemCompare> open;
 
@@ -154,8 +163,7 @@ inline PathResult FindPathAStarGrid(int width, int height, GridPos start, GridPo
     nodes[start] = startRec;
     open.push(detail::OpenItem{ start, heuristic(start), 0.0f });
 
-    const int dirs4[4][2] = { {1,0}, {-1,0}, {0,1}, {0,-1} };
-    const int dirs8[8][2] = { {1,0}, {-1,0}, {0,1}, {0,-1}, {1,1}, {1,-1}, {-1,1}, {-1,-1} };
+
 
     while (!open.empty()) {
         const detail::OpenItem cur = open.top();
@@ -188,10 +196,10 @@ inline PathResult FindPathAStarGrid(int width, int height, GridPos start, GridPo
             return result;
         }
 
-        const int dirCount = (config.neighbors == NeighborMode::EightWay) ? 8 : 4;
+        const int dirCount = (config.neighbors == NeighborMode::EightWay) ? detail::kDirCount8 : detail::kDirCount4;
         for (int i = 0; i < dirCount; ++i) {
-            const int dx = (config.neighbors == NeighborMode::EightWay) ? dirs8[i][0] : dirs4[i][0];
-            const int dy = (config.neighbors == NeighborMode::EightWay) ? dirs8[i][1] : dirs4[i][1];
+            const int dx = (config.neighbors == NeighborMode::EightWay) ? detail::kDir8[i][0] : detail::kDir4[i][0];
+            const int dy = (config.neighbors == NeighborMode::EightWay) ? detail::kDir8[i][1] : detail::kDir4[i][1];
             const int nx = cur.pos.x + dx;
             const int ny = cur.pos.y + dy;
             if (!detail::InBounds(nx, ny, width, height)) continue;
@@ -425,8 +433,7 @@ inline std::vector<float> BuildDijkstraMap(int width, int height,
         pq.push(Item{ s.x, s.y, 0.0f });
     }
 
-    const int dirs4[4][2] = { {1,0}, {-1,0}, {0,1}, {0,-1} };
-    const int dirs8[8][2] = { {1,0}, {-1,0}, {0,1}, {0,-1}, {1,1}, {1,-1}, {-1,1}, {-1,-1} };
+
 
     while (!pq.empty()) {
         const Item cur = pq.top();
@@ -434,10 +441,10 @@ inline std::vector<float> BuildDijkstraMap(int width, int height,
         const size_t ci = idx(cur.x, cur.y);
         if (cur.d != dist[ci]) continue;
 
-        const int dirCount = (config.neighbors == NeighborMode::EightWay) ? 8 : 4;
+        const int dirCount = (config.neighbors == NeighborMode::EightWay) ? detail::kDirCount8 : detail::kDirCount4;
         for (int i = 0; i < dirCount; ++i) {
-            const int dx = (config.neighbors == NeighborMode::EightWay) ? dirs8[i][0] : dirs4[i][0];
-            const int dy = (config.neighbors == NeighborMode::EightWay) ? dirs8[i][1] : dirs4[i][1];
+            const int dx = (config.neighbors == NeighborMode::EightWay) ? detail::kDir8[i][0] : detail::kDir4[i][0];
+            const int dy = (config.neighbors == NeighborMode::EightWay) ? detail::kDir8[i][1] : detail::kDir4[i][1];
             const int nx = cur.x + dx;
             const int ny = cur.y + dy;
             if (!detail::InBounds(nx, ny, width, height)) continue;
@@ -484,15 +491,14 @@ inline bool DijkstraNextStep(int width, int height, GridPos from,
     if (!std::isfinite(cur)) return false;
     if (cur == 0.0f) { outNext = from; return true; }
 
-    const int dirs4[4][2] = { {1,0}, {-1,0}, {0,1}, {0,-1} };
-    const int dirs8[8][2] = { {1,0}, {-1,0}, {0,1}, {0,-1}, {1,1}, {1,-1}, {-1,1}, {-1,-1} };
-    const int dirCount = (config.neighbors == NeighborMode::EightWay) ? 8 : 4;
+
+    const int dirCount = (config.neighbors == NeighborMode::EightWay) ? detail::kDirCount8 : detail::kDirCount4;
 
     float best = cur;
     bool found = false;
     for (int i = 0; i < dirCount; ++i) {
-        const int dx = (config.neighbors == NeighborMode::EightWay) ? dirs8[i][0] : dirs4[i][0];
-        const int dy = (config.neighbors == NeighborMode::EightWay) ? dirs8[i][1] : dirs4[i][1];
+        const int dx = (config.neighbors == NeighborMode::EightWay) ? detail::kDir8[i][0] : detail::kDir4[i][0];
+        const int dy = (config.neighbors == NeighborMode::EightWay) ? detail::kDir8[i][1] : detail::kDir4[i][1];
         const int nx = from.x + dx;
         const int ny = from.y + dy;
         if (!detail::InBounds(nx, ny, width, height)) continue;
@@ -539,7 +545,7 @@ inline PathResult FindPathJpsGrid(int width, int height, GridPos start, GridPos 
     };
 
     std::unordered_map<GridPos, detail::NodeRecord, GridPosHash> nodes;
-    nodes.reserve(static_cast<size_t>(width * height) / 4 + 16);
+    nodes.reserve(static_cast<size_t>(width * height) / kInitialNodeReserveDivisor + kInitialNodeReserveMin);
     std::priority_queue<detail::OpenItem, std::vector<detail::OpenItem>, detail::OpenItemCompare> open;
 
     detail::NodeRecord startRec;
@@ -662,8 +668,8 @@ inline PathResult FindPathJpsGrid(int width, int height, GridPos start, GridPos 
         const GridPos p = cur.pos;
         if (config.neighbors == NeighborMode::FourWay) {
             // For 4-way movement, fall back to regular neighbor expansion (JPS is primarily for 8-way).
-            const int dirs4[4][2] = { {1,0},{-1,0},{0,1},{0,-1} };
-            for (auto& d : dirs4) {
+
+            for (auto& d : detail::kDir4) {
                 const int nx = p.x + d[0];
                 const int ny = p.y + d[1];
                 if (!walkable(nx, ny)) continue;
@@ -680,8 +686,7 @@ inline PathResult FindPathJpsGrid(int width, int height, GridPos start, GridPos 
         } else {
             // 8-way
             if (!rec.hasParent) {
-                const int dirs8[8][2] = { {1,0},{-1,0},{0,1},{0,-1},{1,1},{1,-1},{-1,1},{-1,-1} };
-                for (auto& d : dirs8) addJump(p, d[0], d[1], rec.g);
+                for (auto& d : detail::kDir8) addJump(p, d[0], d[1], rec.g);
             } else {
                 const int dx = (p.x - rec.parent.x);
                 const int dy = (p.y - rec.parent.y);
@@ -723,5 +728,6 @@ inline PathResult FindPathJpsGrid(int width, int height, GridPos start, GridPos 
         [&](int x, int y) -> bool {
             return walkable[static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x)] != 0;
         }, config);
+}
 
 } // namespace lightfeather
